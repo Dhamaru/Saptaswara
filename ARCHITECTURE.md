@@ -1702,7 +1702,7 @@ LLM generates observations grounded in measured session data — not generic enc
 
 ### 13.7 Learning Loop — Structured Practice and Curriculum
 
-**Status: Stage 2 foundation shipped as an additive learning loop.**
+**Status: Stage 3 (lesson-aware practice + next-step guidance) shipped as an additive learning loop.**
 
 The November 2026 learning-loop sprint adds structured persistence without changing the existing journal contract.
 
@@ -1719,21 +1719,27 @@ All three are owner-scoped with RLS and are safe to read when absent: APIs retur
 **Data flow:**
 
 ```
-/riyaz session end
-  → POST /api/journal (unchanged, human-readable entry)
-  → POST /api/practice/sessions
-      → diagnosePracticeSession() in @saptaswara/core
-      → insert practice_sessions
-      → upsert user_raga_progress
-      → optionally upsert user_lesson_progress (when a lessonId is supplied)
-
 /learn
   → GET /api/learn/progress
   → PATCH /api/learn/progress
-  → staged curriculum cards that link to existing studio/library/riyaz/journal surfaces
+  → recommendNextLesson() in @saptaswara/core for deterministic "Continue learning"
+  → staged curriculum cards; practice links carry lesson_id + stage context
+
+/studio?lesson_id=<foundation-step>
+  → BeginnerLesson opens that exercise and PATCHes /api/learn/progress on completion
+
+/riyaz?lesson_id=<lesson>&stage=<stage>
+  → lesson objective banner
+  → POST /api/journal (unchanged, human-readable entry)
+  → POST /api/practice/sessions with lessonId/stage
+      → diagnosePracticeSession() in @saptaswara/core
+      → insert practice_sessions
+      → upsert user_raga_progress
+      → upsert user_lesson_progress when the score reaches 80%
 
 /profile
   → reads user_raga_progress for a compact progress card
+  → reads user_lesson_progress and shows the same deterministic next lesson
 ```
 
 Diagnosis is deterministic and rule-based. LLM feedback stays optional and out of the assessment path. See `docs/decision-records/0001-learning-loop.md` for the architecture decision.

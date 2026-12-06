@@ -1,6 +1,7 @@
 export * from './types';
 export * from './ragaEngine';
 export * from './practiceFeedback';
+export * from './learningPath';
 
 /**
  * Utility to calculate frequency from a base root Sa (Hz) and semitone offset
