@@ -42,7 +42,7 @@ export const CURRICULUM_LESSONS: CurriculumLesson[] = [
     stageTitle: 'Foundations',
     ragaName: 'Yaman',
     estimatedMinutes: 3,
-    href: '/studio',
+    href: '/studio?lesson_id=find-sa',
     cta: 'Find Sa in Studio',
   },
   {
@@ -53,7 +53,7 @@ export const CURRICULUM_LESSONS: CurriculumLesson[] = [
     stageTitle: 'Foundations',
     ragaName: 'Yaman',
     estimatedMinutes: 4,
-    href: '/studio',
+    href: '/studio?lesson_id=sa-re',
     cta: 'Practice Sa → Re',
   },
   {
@@ -64,7 +64,7 @@ export const CURRICULUM_LESSONS: CurriculumLesson[] = [
     stageTitle: 'Foundations',
     ragaName: 'Yaman',
     estimatedMinutes: 5,
-    href: '/studio',
+    href: '/studio?lesson_id=sa-re-ga',
     cta: 'Practice the phrase',
   },
   {
@@ -97,7 +97,7 @@ export const CURRICULUM_LESSONS: CurriculumLesson[] = [
     stageTitle: 'Guided Practice',
     ragaName: 'Yaman',
     estimatedMinutes: 3,
-    href: '/riyaz?raga_name=Yaman',
+    href: '/riyaz?raga_name=Yaman&lesson_id=guided-riyaz&stage=Guided+Practice',
     cta: 'Start 90s riyaz',
   },
   {
@@ -112,3 +112,12 @@ export const CURRICULUM_LESSONS: CurriculumLesson[] = [
     cta: 'Open your journal',
   },
 ]
+
+/** Find a lesson by id — used when a surface receives lesson context from a link. */
+export function findCurriculumLesson(id: string | null | undefined): CurriculumLesson | null {
+  if (!id) return null
+  return CURRICULUM_LESSONS.find(lesson => lesson.id === id) ?? null
+}
+
+/** Foundation exercises that are completed from inside Studio's BeginnerLesson. */
+export const BEGINNER_LESSON_IDS = ['find-sa', 'sa-re', 'sa-re-ga'] as const

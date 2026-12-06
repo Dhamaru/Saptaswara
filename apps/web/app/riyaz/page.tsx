@@ -7,6 +7,7 @@ import { SwaraTranscriber, type SessionStats } from '@/components/SwaraTranscrib
 import { NotationEditor } from '@/components/NotationEditor'
 import { RagaDetector } from '@/components/RagaDetector'
 import { createClient } from '@/lib/supabase/client'
+import { findCurriculumLesson } from '@/lib/curriculum'
 import { getAudioEngine } from '@/lib/audio'
 import { swaraToFrequency, normalizeSwara } from '@/lib/musicalMath'
 import { RagaEngine, diagnosePracticeSession } from '@saptaswara/core'
@@ -221,6 +222,14 @@ export default function RiyazPage() {
 
   const searchParams = useSearchParams()
 
+  // Lesson context arrives from /learn links, e.g.
+  // /riyaz?raga_name=Yaman&lesson_id=guided-riyaz&stage=Guided+Practice
+  const lessonIdParam = searchParams.get('lesson_id')?.trim() || null
+  const stageParam = searchParams.get('stage')?.trim() || null
+  const lesson = findCurriculumLesson(lessonIdParam)
+  const lessonIdForWrite = lesson?.id ?? (lessonIdParam && lessonIdParam.length <= 100 ? lessonIdParam : null)
+  const stageForWrite = stageParam && stageParam.length <= 100 ? stageParam : lesson?.stageTitle ?? null
+
   // ── State ──────────────────────────────────────────────────────────────────
   const [ragas, setRagas]           = useState<Raga[]>([])
   const [learningPreferences, setLearningPreferences] = useState<LearningPreferences>(DEFAULT_LEARNING_PREFERENCES)
@@ -255,6 +264,7 @@ export default function RiyazPage() {
   const [journalSaving, setJournalSaving] = useState(false)
   const [journalSaved, setJournalSaved] = useState(false)
   const [structuredSaveDegraded, setStructuredSaveDegraded] = useState(false)
+  const [lessonCompleted, setLessonCompleted] = useState(false)
 
   // ── Record / Playback ──────────────────────────────────────────────────────
   type RecordedNote = { swara: string; freq: number; delayMs: number }
@@ -285,6 +295,7 @@ export default function RiyazPage() {
     setSessionDiagnosis(null)
     setJournalSaved(false)
     setStructuredSaveDegraded(false)
+    setLessonCompleted(false)
     riyazStartRef.current = Date.now()
     setShowTranscriber(true)
     riyazTimerRef.current = setInterval(() => {
@@ -340,6 +351,8 @@ export default function RiyazPage() {
             ragaId: selectedRaga.id ?? null,
             ragaName: selectedRaga.name,
             durationSeconds: elapsedSeconds,
+            lessonId: lessonIdForWrite,
+            stage: stageForWrite,
             stats,
             grammar,
             score,
@@ -352,13 +365,14 @@ export default function RiyazPage() {
           if (json?.diagnosis) setSessionDiagnosis(json.diagnosis as PracticeDiagnosis)
           else fallback()
           if (json?.degraded === true) setStructuredSaveDegraded(true)
+          if (json?.progress?.lesson) setLessonCompleted(true)
         }
       } catch {
         fallback()
       }
     } catch {}
     setJournalSaving(false)
-  }, [selectedRaga, sessionStats, journalIntensity])
+  }, [selectedRaga, sessionStats, journalIntensity, lesson, lessonIdForWrite, stageForWrite])
 
   // Cleanup timer on unmount
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -651,6 +665,33 @@ export default function RiyazPage() {
             <span className="font-mono text-[9px] uppercase tracking-widest">Journal</span>
           </Link>
         </div>
+
+        {/* Lesson context from /learn */}
+        {lesson && (
+          <div
+            data-testid="riyaz-lesson-context"
+            className="mb-6 rounded-2xl border border-primary/20 bg-primary/8 px-5 py-4"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <div className="font-mono text-[9px] uppercase tracking-widest text-primary/70 font-bold">
+                  Lesson · Stage {lesson.stage} · {lesson.stageTitle}
+                </div>
+                <h2 className="font-display text-xl font-light text-on-surface">{lesson.title}</h2>
+                <p className="text-xs leading-relaxed text-on-surface-variant/60">{lesson.description}</p>
+                <p className="font-mono text-[9px] uppercase tracking-widest text-on-surface-variant/40">
+                  Goal: reach 80% raga conformance to complete this lesson
+                </p>
+              </div>
+              <Link
+                href={`/learn#lesson-${lesson.id}`}
+                className="shrink-0 px-3 py-1.5 rounded-xl border border-primary/25 font-mono text-[9px] uppercase tracking-widest text-primary/70 hover:text-primary hover:border-primary/45 transition-all"
+              >
+                All lessons →
+              </Link>
+            </div>
+          </div>
+        )}
 
         {/* Curated starter path */}
         {!loading && starterRagas.length > 0 && (
@@ -1143,7 +1184,7 @@ export default function RiyazPage() {
                 <div className="rounded-2xl bg-surface-container-low/40 border border-outline-variant/15 p-5 text-center space-y-3 animate-fade-in">
                   <span className="material-symbols-outlined !text-3xl text-on-surface-variant/30">mic_off</span>
                   <div className="font-sans text-sm text-on-surface-variant/50">No notes detected — try again closer to the mic.</div>
-                  <button onClick={() => { setRiyazPhase('idle'); setSessionStats(null); setSessionDiagnosis(null); setJournalSaved(false); setStructuredSaveDegraded(false); setSecondsLeft(90) }}
+                  <button onClick={() => { setRiyazPhase('idle'); setSessionStats(null); setSessionDiagnosis(null); setJournalSaved(false); setStructuredSaveDegraded(false); setLessonCompleted(false); setSecondsLeft(90) }}
                     className="px-4 py-2 rounded-xl border border-outline-variant/15 font-mono text-[8px] uppercase tracking-widest text-on-surface-variant/50 hover:text-on-surface transition-all">
                     New session
                   </button>
@@ -1302,12 +1343,36 @@ export default function RiyazPage() {
                             Progress sync is unavailable — diagnosis saved for this visit only.
                           </p>
                         )}
+                        {lesson && (
+                          <div className={`flex items-start gap-2 rounded-xl border px-3 py-2 ${
+                            lessonCompleted
+                              ? 'border-secondary/20 bg-secondary/8 text-secondary'
+                              : 'border-outline-variant/10 bg-surface-container-high/30 text-on-surface-variant/50'
+                          }`}>
+                            <span className="material-symbols-outlined !text-sm shrink-0">
+                              {lessonCompleted ? 'task_alt' : 'flag'}
+                            </span>
+                            <div className="min-w-0 space-y-1">
+                              <p className="font-mono text-[8px] uppercase tracking-widest leading-relaxed">
+                                {lessonCompleted
+                                  ? `Lesson complete: ${lesson.title}.`
+                                  : `Lesson goal: reach 80% to complete “${lesson.title}”.`}
+                              </p>
+                              <Link
+                                href={`/learn#lesson-${lesson.id}`}
+                                className="font-mono text-[7px] uppercase tracking-widest underline underline-offset-2 opacity-80 hover:opacity-100"
+                              >
+                                {lessonCompleted ? 'See what is next →' : 'Back to the lesson →'}
+                              </Link>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
 
                     {/* New session */}
                     <button
-                      onClick={() => { setRiyazPhase('idle'); setSessionStats(null); setSessionDiagnosis(null); setJournalSaved(false); setStructuredSaveDegraded(false) }}
+                      onClick={() => { setRiyazPhase('idle'); setSessionStats(null); setSessionDiagnosis(null); setJournalSaved(false); setStructuredSaveDegraded(false); setLessonCompleted(false) }}
                       className="w-full flex items-center justify-center gap-2 py-2 rounded-xl border border-outline-variant/10 text-on-surface-variant/40 hover:text-on-surface font-mono text-[8px] uppercase tracking-widest transition-all"
                     >
                       <span className="material-symbols-outlined !text-sm">replay</span>

@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { recommendNextLesson } from '@saptaswara/core'
 import { createClient } from '@/lib/supabase/client'
 import { CURRICULUM_LESSONS, CURRICULUM_STAGES, type CurriculumLesson } from '@/lib/curriculum'
+import { readCompletedLessonIds } from '@/lib/learningProgress'
 
 type LoadStatus = 'loading' | 'ready' | 'error'
 
@@ -14,34 +16,6 @@ interface PracticeSession {
   created_at?: string
   duration_seconds?: number
   score?: number
-}
-
-function readCompletedLessons(payload: unknown): Set<string> {
-  const completed = new Set<string>()
-  const data = (payload as { data?: unknown } | null)?.data ?? payload
-  const record = data && typeof data === 'object' ? (data as Record<string, unknown>) : {}
-  const rows = record.lessons ?? record.completed_lessons ?? record.completedLessons ?? record.progress ?? data
-
-  if (Array.isArray(rows)) {
-    for (const row of rows) {
-      if (typeof row === 'string') {
-        completed.add(row)
-        continue
-      }
-      if (!row || typeof row !== 'object') continue
-      const item = row as Record<string, unknown>
-      if (item.completed !== true) continue
-      const id = item.lesson_id ?? item.lessonId ?? item.id
-      if (typeof id === 'string') completed.add(id)
-    }
-  } else if (rows && typeof rows === 'object') {
-    for (const [id, value] of Object.entries(rows as Record<string, unknown>)) {
-      if (value === true || (value && typeof value === 'object' && (value as Record<string, unknown>).completed === true)) {
-        completed.add(id)
-      }
-    }
-  }
-  return completed
 }
 
 function readSessions(payload: unknown): PracticeSession[] {
@@ -98,7 +72,7 @@ export default function LearnPage() {
         if (!res.ok) throw new Error(`Progress request failed: ${res.status}`)
         const json = await res.json()
         if (!controller.signal.aborted) {
-          setCompleted(readCompletedLessons(json))
+          setCompleted(readCompletedLessonIds(json))
           setProgressDegraded(json?.degraded === true)
           setProgressStatus('ready')
         }
@@ -155,6 +129,12 @@ export default function LearnPage() {
     }
   }
 
+  const recommendation = progressStatus === 'ready'
+    ? recommendNextLesson(CURRICULUM_LESSONS, completed, {
+        lastPracticedRaga: sessions[0]?.raga_name ?? null,
+      })
+    : null
+
   return (
     <div className="relative min-h-screen">
       <div className="absolute inset-0 dot-pattern opacity-20" />
@@ -195,6 +175,48 @@ export default function LearnPage() {
           </div>
         )}
 
+        {recommendation && (
+          <section
+            data-testid="next-lesson-card"
+            className="relative mb-10 overflow-hidden rounded-3xl border border-primary/25 bg-primary/8 p-6 md:p-8"
+            aria-labelledby="next-lesson-heading"
+          >
+            <div className="pointer-events-none absolute -right-14 -top-14 h-40 w-40 rounded-full bg-primary/10 blur-3xl" />
+            <div className="relative flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
+              <div className="min-w-0 space-y-2">
+                <div className="font-mono text-[10px] uppercase tracking-widest text-primary/70 font-bold">
+                  {recommendation.label} · Stage {recommendation.lesson.stage} · {recommendation.lesson.stageTitle}
+                </div>
+                <h2 id="next-lesson-heading" className="font-display text-2xl md:text-3xl font-light text-on-surface">
+                  {recommendation.lesson.title}
+                </h2>
+                <p className="max-w-2xl text-sm leading-relaxed text-on-surface-variant/65">
+                  {recommendation.reason}
+                </p>
+                <p className="max-w-2xl text-xs leading-relaxed text-on-surface-variant/45">
+                  {recommendation.lesson.description}
+                </p>
+                {progressDegraded && (
+                  <p className="font-mono text-[9px] uppercase tracking-widest text-tertiary/80">
+                    Progress sync is unavailable — this is the best next step we can show.
+                  </p>
+                )}
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <Link href={recommendation.lesson.href} className="btn-primary text-xs px-5 py-3">
+                  {recommendation.lesson.cta}
+                </Link>
+                <a
+                  href={`#lesson-${recommendation.lesson.id}`}
+                  className="px-4 py-3 rounded-2xl border border-outline-variant/15 font-mono text-[9px] uppercase tracking-widest text-on-surface-variant/60 hover:text-primary hover:border-primary/30 transition-all"
+                >
+                  {recommendation.kind === 'review' ? 'Review stage' : `${recommendation.remaining} lesson${recommendation.remaining === 1 ? '' : 's'} left`}
+                </a>
+              </div>
+            </div>
+          </section>
+        )}
+
         {CURRICULUM_STAGES.map(stage => {
           const lessons = CURRICULUM_LESSONS.filter(lesson => lesson.stage === stage.id)
           return (
@@ -214,8 +236,9 @@ export default function LearnPage() {
                   return (
                     <article
                       key={lesson.id}
+                      id={`lesson-${lesson.id}`}
                       data-testid={`lesson-${lesson.id}`}
-                      className={`glass rounded-3xl p-5 flex flex-col gap-3 transition-all ${done ? 'border-primary/30' : ''}`}
+                      className={`glass rounded-3xl p-5 flex flex-col gap-3 scroll-mt-28 transition-all ${done ? 'border-primary/30' : ''}`}
                     >
                       <div className="flex items-start justify-between gap-3">
                         <h3 className="font-display text-lg font-light text-on-surface">{lesson.title}</h3>

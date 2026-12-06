@@ -3,7 +3,10 @@
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { recommendNextLesson } from '@saptaswara/core'
 import { createClient } from '@/lib/supabase/client'
+import { CURRICULUM_LESSONS } from '@/lib/curriculum'
+import { readCompletedLessonIds } from '@/lib/learningProgress'
 import { OPEN_ONBOARDING_EVENT } from '@/components/OnboardingModal'
 import {
   Music,
@@ -102,6 +105,8 @@ export default function ProfilePage() {
   const [practiceDates, setPracticeDates] = useState<string[]>([])
   const [ragaProgress, setRagaProgress] = useState<any[]>([])
   const [ragaProgressUnavailable, setRagaProgressUnavailable] = useState(false)
+  const [completedLessons, setCompletedLessons] = useState<Set<string>>(new Set())
+  const [lessonProgressUnavailable, setLessonProgressUnavailable] = useState(false)
 
   // Skill-level dropdown state
   const [skillDropdownOpen, setSkillDropdownOpen] = useState(false)
@@ -139,8 +144,8 @@ export default function ProfilePage() {
         const { user } = session
         const token = session.access_token
 
-        // 2. Parallel fetch: preferences + projects
-        const [prefsRes, projectsRes] = await Promise.all([
+        // 2. Parallel fetch: preferences + projects + lesson progress
+        const [prefsRes, projectsRes, learnRes] = await Promise.all([
           fetch('/api/users/preferences', {
             headers: { Authorization: `Bearer ${token}` },
             signal: controller.signal,
@@ -149,10 +154,17 @@ export default function ProfilePage() {
             headers: { Authorization: `Bearer ${token}` },
             signal: controller.signal,
           }),
+          fetch('/api/learn/progress', {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal,
+          }),
         ])
 
         const prefsJson   = prefsRes.ok   ? await prefsRes.json()   : {}
         const projectsJson = projectsRes.ok ? await projectsRes.json() : []
+        const learnJson = learnRes.ok ? await learnRes.json() : null
+        setCompletedLessons(readCompletedLessonIds(learnJson))
+        setLessonProgressUnavailable(!learnRes.ok || learnJson?.degraded === true)
 
         const prefs      = prefsJson.preferences ?? {}
         setPrefsDegraded(Boolean(prefsJson.degraded))
@@ -277,6 +289,12 @@ export default function ProfilePage() {
     data?.onboarding_mood && MOOD_COLORS[data.onboarding_mood]
       ? MOOD_COLORS[data.onboarding_mood]
       : 'bg-surface-container-high/40 border-outline-variant/20 text-on-surface-variant/60'
+
+  const recommendation = loading
+    ? null
+    : recommendNextLesson(CURRICULUM_LESSONS, completedLessons, {
+        lastPracticedRaga: ragaProgress[0]?.raga_name ?? null,
+      })
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
@@ -438,6 +456,56 @@ export default function ProfilePage() {
             </div>
           ))}
         </div>
+
+        {/* ── Continue learning ───────────────────────────────────────────── */}
+        {recommendation && (
+          <div
+            data-testid="profile-next-lesson"
+            className="rounded-[28px] bg-surface-container-lowest border border-outline-variant/10 px-7 py-6"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div className="flex items-center gap-3">
+                <span className="material-symbols-outlined !text-base text-primary/50">route</span>
+                <span className="font-mono text-[9px] uppercase tracking-widest text-on-surface-variant/40">
+                  {recommendation.label}
+                </span>
+              </div>
+              <Link
+                href="/learn"
+                className="font-mono text-[9px] uppercase tracking-widest text-primary/60 hover:text-primary transition-colors"
+              >
+                All lessons →
+              </Link>
+            </div>
+            <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+              <div className="min-w-0 space-y-1.5">
+                <p className="font-mono text-[8px] uppercase tracking-widest text-primary/60">
+                  Stage {recommendation.lesson.stage} · {recommendation.lesson.stageTitle}
+                </p>
+                <h3 className="font-display text-xl font-light text-on-surface">
+                  {recommendation.lesson.title}
+                </h3>
+                <p className="max-w-xl font-sans text-xs leading-relaxed text-on-surface-variant/60">
+                  {recommendation.reason}
+                </p>
+                <p className="max-w-xl font-sans text-xs leading-relaxed text-on-surface-variant/45">
+                  {recommendation.lesson.description}
+                </p>
+                {lessonProgressUnavailable && (
+                  <p className="font-mono text-[8px] uppercase tracking-widest text-tertiary/70">
+                    Lesson sync is unavailable — showing a suggested start.
+                  </p>
+                )}
+              </div>
+              <Link
+                href={recommendation.lesson.href}
+                className="shrink-0 btn-primary text-xs px-4 py-2.5"
+              >
+                {recommendation.lesson.cta}
+              </Link>
+            </div>
+          </div>
+        )}
 
         {/* ── Practice streak ─────────────────────────────────────────────── */}
         <div className="rounded-[28px] bg-surface-container-lowest border border-outline-variant/10 px-7 py-6">
